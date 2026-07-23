@@ -51,3 +51,8 @@ Thumbs.db
 # Credentials
 acces.txt
 install.txt
+
+# ML Models and Checkpoints
+backend/app/saved_models/
+backend/app/ai/classifier/results/
+backend/app/ai/classifier/datasets/
