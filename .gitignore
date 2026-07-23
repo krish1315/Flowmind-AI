@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.so
+*.dll
+*.exe
+*.whl
+*.egg-info/
+*.egg
+dist/
+build/
+
+# Virtual environments
+venv/
+env/
+.env
+.env.local
+.env.*.local
+
+# Node modules
+node_modules/
+dist/
+build/
+*.log
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Secrets and credentials
+acces.txt
+
+# Large model files and datasets
+backend/app/saved_models/
+backend/app/ai/classifier/results/
+backend/app/ai/classifier/datasets/

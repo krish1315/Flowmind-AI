@@ -1,0 +1,140 @@
+# FlowMind AI Backend Dependencies (Stable Working Stack)
+
+## Core Backend
+
+fastapi
+uvicorn
+python-dotenv
+python-multipart
+itsdangerous
+requests
+apscheduler
+
+---
+
+## Authentication & OAuth
+
+authlib
+google-auth
+google-auth-oauthlib
+google-api-python-client
+
+---
+
+## Database
+
+sqlalchemy
+pymysql
+alembic
+passlib
+bcrypt
+email-validator
+
+---
+
+## AI / ML / NLP
+
+torch
+torchvision
+torchaudio
+transformers
+spacy==3.7.5
+dateparser
+
+---
+
+## OCR Stack (Stable Windows Setup)
+
+paddlepaddle==2.6.2
+paddleocr==2.7.0.3
+
+numpy==1.26.4
+protobuf==3.20.2
+
+opencv-python-headless==4.10.0.84
+opencv-python==4.13.0.92
+opencv-contrib-python==4.10.0.84
+
+PyMuPDF==1.23.8
+pdf2image
+PyPDF2
+pillow
+
+---
+
+## PaddleOCR Dependencies
+
+imgaug==0.4.0
+scikit-image
+scipy
+imageio
+lazy-loader
+tifffile
+
+attrdict
+beautifulsoup4
+cython
+fire
+fonttools
+lmdb
+lxml
+openpyxl
+premailer
+python-docx
+rapidfuzz
+visualdl
+
+---
+
+## Utility Packages
+
+pytz
+tzlocal
+regex
+shapely
+pyclipper
+tqdm
+pyyaml
+matplotlib
+flask
+Flask-Babel
+werkzeug
+babel
+
+---
+
+# IMPORTANT COMPATIBILITY NOTES
+
+## MUST KEEP
+
+numpy==1.26.4
+
+Reason:
+imgaug used by PaddleOCR breaks on NumPy 2.x because:
+np.sctypes was removed.
+
+---
+
+## MUST KEEP
+
+protobuf==3.20.2
+
+Reason:
+PaddlePaddle Windows version requires:
+protobuf <= 3.20.2
+
+---
+
+## Stable Python Version
+
+Python 3.11.9
+
+---
+
+# Recommended Freeze Command
+
+After backend finally runs successfully:
+
+pip freeze > requirements.txt
+
+This saves your exact stable environment.
