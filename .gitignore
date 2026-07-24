@@ -1,4 +1,3 @@
-
 # Python
 __pycache__/
 *.py[cod]
@@ -45,8 +44,9 @@ build/
 .DS_Store
 Thumbs.db
 
-# AI Models (optional, if too big)
+# AI Models and large data files
 backend/app/saved_models/
 backend/app/ai/classifier/results/
-temp_backup/
 backend/app/ai/classifier/datasets/
+temp_backup/
+temp_copy/
