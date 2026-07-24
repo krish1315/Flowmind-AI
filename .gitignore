@@ -47,3 +47,6 @@ Thumbs.db
 
 # AI Models (optional, if too big)
 backend/app/saved_models/
+backend/app/ai/classifier/results/
+temp_backup/
+backend/app/ai/classifier/datasets/
