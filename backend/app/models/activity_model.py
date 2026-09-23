@@ -1,5 +1,5 @@
-from sqlalchemy import Column, Integer, String, Boolean, Text
-
+from sqlalchemy import Column, Integer, String, Boolean, Text, DateTime
+from sqlalchemy.sql import func
 from sqlalchemy import Float, JSON
 
 from app.database.database import Base
@@ -25,7 +25,7 @@ class ActivityLog(Base):
 
     attachment_types = Column(String)
 
-    # AI FIELDS
+    # AI fields
 
     ai_label = Column(String)
 
@@ -45,3 +45,6 @@ class ActivityLog(Base):
 
     gmail_message_id = Column(String)
     user_email = Column(String, index=True)
+    
+    # Timestamp for when email was added to DB (classification date)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())

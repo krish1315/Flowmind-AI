@@ -19,29 +19,32 @@ from app.ai.links.extract_links import (
 )
 
 from app.ai.llm_validator import (
-    validate_unknown_email, validate_deadline
+    validate_unknown_email, validate_deadline, infer_real_category_for_unknown
 )
 
 
 
-
-# =========================
-# LOAD NER MODEL
-# =========================
-
-ner_model = spacy.load(
-    "app/saved_models/flowmind_ner"
-)
+_ner_model = None
+_classifier = None
 
 
-# =========================
-# LOAD CLASSIFIER
-# =========================
+def _get_ner_model():
+    global _ner_model
+    if _ner_model is None:
+        _ner_model = spacy.load(
+            "app/saved_models/flowmind_ner"
+        )
+    return _ner_model
 
-classifier = pipeline(
-    "text-classification",
-    model="app/saved_models/distilbert_classifier"
-)
+
+def _get_classifier():
+    global _classifier
+    if _classifier is None:
+        _classifier = pipeline(
+            "text-classification",
+            model="app/saved_models/distilbert_classifier"
+        )
+    return _classifier
 
 
 # =========================
@@ -50,7 +53,7 @@ classifier = pipeline(
 
 def extract_entities(text):
 
-    doc = ner_model(text)
+    doc = _get_ner_model()(text)
 
     entities = {}
 
@@ -75,7 +78,7 @@ def classify_text(text):
 
     short_text = text[:1000]
 
-    result = classifier(short_text)
+    result = _get_classifier()(short_text)
 
     label = result[0]["label"]
 
@@ -130,13 +133,35 @@ def analyze_text(text, sender="Unknown", subject="Unknown"):
     classification = classify_text(text)
     print(f"Initial classifier result: {classification}")
 
-    classification = validate_prediction(
-        classification
+    # Validate prediction, but KEEP THE ORIGINAL LABEL/SCORE if NER already found a deadline.
+    # Deadline-bearing emails often don't fit the classifier's training distribution well
+    # (very short text, "Assignment - 2" style subjects, etc.), so bypass the 0.60 floor
+    # when there's a real deadline candidate waiting downstream (the LLM will still veto it).
+    entities_pre = extract_entities(text)
+    has_ner_deadline_pre = bool(
+        entities_pre
+        and isinstance(entities_pre, dict)
+        and entities_pre.get("DEADLINE_RAW")
+        and entities_pre.get("DEADLINE_NORMALIZED")
     )
+
+    validated = validate_prediction(classification)
+    if has_ner_deadline_pre and (not validated["trusted"] or validated["label"] == "unknown"):
+        # Keep original label and raise trusted=False → still passes through,
+        # and calendar gate will rely on the LLM-endorsed deadline bypass instead.
+        classification = {
+            "label": classification["label"],
+            "score": classification["score"],
+            "trusted": False,
+        }
+        print(f"Pre-deadline override: keeping label='{classification['label']}' "
+              f"(score={classification['score']}) because NER found a deadline candidate")
+    else:
+        classification = validated
     print(f"After validate_prediction: {classification}")
 
     # ENTITIES
-    entities = extract_entities(text)
+    entities = entities_pre if entities_pre else extract_entities(text)
     print(f"Extracted entities: {entities}")
     
     # LINKS
@@ -164,22 +189,93 @@ def analyze_text(text, sender="Unknown", subject="Unknown"):
             "meeting": "meeting",
             "finance": "finance",
             "urgent": "urgent_form",
-            "important": "important"
+            "important": "important",
+            "exam": "exam",
+            "event": "event",
+            "interview": "interview",
+            "medical": "medical",
+            "job": "job",
         }
-        ai_category = category_map.get(label.lower(), "unknown")
+        # Keyword + NER shortcut: deadline + subject hint like "Assignment - ..." → assignment
+        has_deadline = bool(
+            isinstance(entities, dict)
+            and entities.get("DEADLINE_RAW")
+            and entities.get("DEADLINE_NORMALIZED")
+        )
+        lowered_subject = (subject or "").lower()
+        lowered_body_stub = (text or "")[:800].lower()
+        lowered_combined = f"{lowered_subject} {lowered_body_stub}"
+        keyword_hint_slug = None
+        assignment_kw = ["assignment", "homework", "submission", "submit before", "submit by", "hw "]
+        meeting_kw = ["meeting", "zoom", "google meet", "teams meeting", "calendar invite", "scheduled call"]
+        exam_kw = ["exam", "midterm", "final exam", "quiz", "test date"]
+        finance_kw = ["invoice", "bill due", "payment due", "outstanding balance", "bank statement"]
+        if has_deadline and any(k in lowered_combined for k in assignment_kw):
+            keyword_hint_slug = "assignment"
+        elif has_deadline and any(k in lowered_combined for k in meeting_kw):
+            keyword_hint_slug = "meeting"
+        elif has_deadline and any(k in lowered_combined for k in exam_kw):
+            keyword_hint_slug = "exam"
+        elif has_deadline and any(k in lowered_combined for k in finance_kw):
+            keyword_hint_slug = "finance"
+        # NER-key aliases: the NER model emits PLATFORM for assignment subject name sometimes
+        if (
+            isinstance(entities, dict)
+            and (entities.get("PLATFORM") or entities.get("COURSE") or entities.get("SUBJECT"))
+            and (has_deadline or entities.get("ASSIGNMENT") or entities.get("PROFESSOR")
+                 or entities.get("UNIVERSITY") or entities.get("CLASS")
+                 or any(k in lowered_combined for k in assignment_kw))
+            and keyword_hint_slug is None
+        ):
+            keyword_hint_slug = "assignment"
+
+        ai_category = category_map.get(label.lower(), None)
+        if ai_category is None and keyword_hint_slug:
+            ai_category = keyword_hint_slug
+        if ai_category is None:
+            ai_category = "unknown"
+
+        # For "PLATFORM" NER hits: overwrite the subfolder entity key so Drive
+        # treats the subject/course name as the ASSIGNMENT entity for folder naming.
+        if (
+            isinstance(entities, dict)
+            and ai_category == "assignment"
+            and not entities.get("ASSIGNMENT")
+            and entities.get("PLATFORM")
+        ):
+            entities["ASSIGNMENT"] = entities["PLATFORM"]
+            print(f"[pipeline] remapped PLATFORM→ASSIGNMENT entity for folder naming: {entities['ASSIGNMENT']}")
     print(f"AI category: {ai_category}")
 
-    # LLM RECHECK ONLY FOR UNKNOWN CATEGORY
+    # LLM RECHECK FOR UNKNOWN CATEGORY:
+    # OLD (broken): only ask unwanted/important and keep `unknown` even if LLM says IMPORTANT
+    # NEW (fixed): 1) unwanted check (if yes → unwanted), 2) ELSE infer_real_category_for_unknown
     if ai_category == "unknown":
-        print("Running LLM recheck for unknown category...")
-        is_unwanted = validate_unknown_email(sender, subject, text)
-        if is_unwanted:
+        print("Running LLM recheck for unknown category (V2: unwanted + real-category)...")
+        is_unwanted_via_llm = validate_unknown_email(sender, subject, text)
+        if is_unwanted_via_llm:
             ai_category = "unwanted"
             label = "unwanted"
             print("LLM marked as UNWANTED")
         else:
-            ai_category = "unknown"  # Keep as unknown if LLM says not unwanted
-            print("LLM marked as NOT unwanted, keeping as UNKNOWN")
+            inferred = infer_real_category_for_unknown(sender, subject, text)
+            if inferred and inferred != "unknown":
+                ai_category = inferred
+                if label == "unknown":
+                    label = inferred
+                # Remap PLATFORM → ASSIGNMENT here too for consistency
+                if (
+                    isinstance(entities, dict)
+                    and ai_category == "assignment"
+                    and not entities.get("ASSIGNMENT")
+                    and entities.get("PLATFORM")
+                ):
+                    entities["ASSIGNMENT"] = entities["PLATFORM"]
+                    print(f"[pipeline] LLM promoted to assignment; remapped PLATFORM→ASSIGNMENT: {entities['ASSIGNMENT']}")
+                print(f"LLM promoted unknown → real category: {ai_category}")
+            else:
+                ai_category = "unknown"
+                print("LLM kept as UNKNOWN (couldn't infer real category)")
     print(f"Final is_unwanted: {is_unwanted}")
 
     is_important = not is_unwanted

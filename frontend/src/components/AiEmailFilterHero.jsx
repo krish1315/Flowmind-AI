@@ -304,8 +304,25 @@ const AiEmailFilterHero = () => {
   return (
     <div
       ref={containerRef}
-      className="relative min-h-[90vh] w-full flex flex-col lg:flex-row items-center justify-center gap-16 px-8 py-20"
+      className="relative overflow-hidden min-h-[90vh] w-full flex flex-col lg:flex-row items-center justify-center gap-16 px-8 py-20"
     >
+      {/* Background video (desktop only, mobile falls back to existing ambient) */}
+      <video
+        className="hidden md:block absolute top-0 left-0 w-full h-full object-cover z-0"
+        autoPlay
+        muted
+        loop
+        playsInline
+        preload="none"
+        aria-hidden="true"
+        role="presentation"
+      >
+        <source src="/hero.mp4" type="video/mp4" />
+      </video>
+
+      {/* Gradient overlay for text readability */}
+      <div className="absolute inset-0 z-10 bg-gradient-to-b from-[#0A0A1A]/60 via-[#0A0A1A]/20 to-[#0A0A1A]/80" />
+
       {/* Ambient background */}
       <div className="absolute inset-0 pointer-events-none z-0">
         <div className="absolute top-1/4 left-1/4 w-[30rem] h-[30rem] rounded-full bg-purple-500/20 blur-[120px]" />
@@ -313,6 +330,8 @@ const AiEmailFilterHero = () => {
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[38rem] h-[38rem] rounded-full bg-gradient-to-br from-purple-900/30 via-transparent to-cyan-900/30 blur-3xl" />
       </div>
 
+      {/* Existing hero content wrapper — bumped above overlay via z-20, preserves original flex layout */}
+      <div className="relative z-20 w-full flex flex-col lg:flex-row items-center justify-center gap-16">
       {/* Left - Hero content */}
       <div className="relative z-10 max-w-xl text-center lg:text-left">
         <motion.div
@@ -372,6 +391,7 @@ const AiEmailFilterHero = () => {
             <CategoryCard key={category.id} category={category} index={i} />
           ))}
         </div>
+      </div>
       </div>
     </div>
   );

@@ -199,7 +199,7 @@ def validate_deadline(sender, subject, body, deadline_raw):
     """
     max_retries = 3
     retry_delay = 2  # initial delay in seconds
-    
+
     for attempt in range(max_retries):
         try:
             prompt = f"""
@@ -256,3 +256,102 @@ Email Body: {body}
             print(f"Error in deadline validator: {e}")
             return False  # Default to not marking as important if there's an error
     return False
+
+
+def infer_real_category_for_unknown(sender, subject, body):
+    """
+    When an email lands as 'unknown' (low classifier score), ask the LLM to pick
+    a REAL category slug for it instead of leaving it in the unknown bucket.
+
+    Returns one of: assignment | meeting | exam | finance | urgent_form | interview
+                    | important | event | medical | job | social_logins | unknown
+    """
+    max_retries = 3
+    retry_delay = 2
+
+    # Quick keyword-based shortcut (runs BEFORE the LLM call to save tokens).
+    combined = f"{sender} {subject} {body}".lower()
+    def _has(*keywords):
+        return any(k in combined for k in keywords)
+
+    if _has("submission", "submit by", "assignment", "homework", "hw", "due date") \
+            and _has("class", "course", "subject", "professor", "university", "college", "school", "student"):
+        return "assignment"
+    if _has("meeting", "meet you", "calendar invite", "schedule a call", "zoom", "google meet", "teams meeting"):
+        return "meeting"
+    if _has("exam", "midterm", "final exam", "quiz", "test date"):
+        return "exam"
+    if _has("invoice", "bill due", "payment due", "outstanding balance", "bank statement"):
+        return "finance"
+    if _has("interview", "technical round", "hr round", "assessment round", "screening call"):
+        return "interview"
+    if _has("deadline", "last date", "apply before", "application", "registration", "form fill", "form submission"):
+        return "urgent_form"
+    if _has("rsvp", "event", "conference", "workshop", "symposium", "invitation"):
+        return "event"
+    if _has("appointment", "clinic", "doctor", "hospital", "prescription", "medical"):
+        return "medical"
+    if _has("job", "offer letter", "onboarding", "hiring", "recruitment"):
+        return "job"
+    if _has("new login", "security alert", "suspicious login", "facebook", "instagram", "linkedin notification", "tweet", "reddit notification"):
+        return "social_logins"
+
+    # Keyword shortcut didn't match. Ask the LLM.
+    allowed = {"assignment", "meeting", "exam", "finance", "urgent_form",
+               "interview", "important", "event", "medical", "job",
+               "social_logins", "unknown"}
+
+    for attempt in range(max_retries):
+        try:
+            prompt = f"""
+You are an email classifier. Given the email below, respond with EXACTLY ONE slug
+from this list (nothing else):
+
+assignment, meeting, exam, finance, urgent_form, interview, important,
+event, medical, job, social_logins, unknown
+
+How to choose:
+- assignment: school/university homework, submission, project, assignment
+- meeting: any scheduled meeting, call, calendar invite, zoom/teams/meet
+- exam: exam, quiz, midterm, final, test
+- finance: invoice, bill, payment, bank statement, receipt
+- urgent_form: forms, registrations, applications, document submission
+- interview: job interview, technical round, HR call, screening
+- event: RSVP, conference, workshop, invitation
+- medical: doctor, hospital, clinic, prescription, appointment
+- job: job related (offer, onboarding, hiring) but NOT interview
+- social_logins: social media, login alerts, follows/likes/comments notifications
+- important: anything clearly important that doesn't fit above
+- unknown: only if you truly cannot classify
+
+Email:
+Sender: {sender}
+Subject: {subject}
+Body (truncated): {body[:1200]}
+"""
+            chat_completion = client.chat.completions.create(
+                messages=[{"role": "user", "content": prompt}],
+                model="llama-3.3-70b-versatile",
+                temperature=0.0,
+                max_tokens=16,
+            )
+            response = chat_completion.choices[0].message.content.strip().lower().replace("\"", "").replace("'", "").strip()
+            if response in allowed:
+                return response
+            # Sometimes model adds "Category:" prefix or period etc.
+            for token in allowed:
+                if token in response:
+                    return token
+            return "unknown"
+        except RateLimitError as e:
+            if attempt < max_retries - 1:
+                wait_time = retry_delay * (2 ** attempt)
+                print(f"Rate limit hit (infer_category), waiting {wait_time}s...")
+                time.sleep(wait_time)
+            else:
+                print(f"Rate limit in infer_real_category_for_unknown: {e}")
+                return "unknown"
+        except Exception as e:
+            print(f"Error in infer_real_category_for_unknown: {e}")
+            return "unknown"
+    return "unknown"

@@ -14,6 +14,11 @@ class UserProfile(Base):
     date_of_birth = Column(String, nullable=True)
     occupation = Column(String, nullable=True)
     company = Column(String, nullable=True)
+    # New fields for auto sync
+    access_token = Column(Text, nullable=True)
+    refresh_token = Column(Text, nullable=True)
+    login_timestamp = Column(DateTime(timezone=True), server_default=func.now())
+    last_fetched_email_timestamp = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 

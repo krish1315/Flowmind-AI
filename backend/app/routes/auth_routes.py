@@ -4,12 +4,15 @@ from authlib.integrations.starlette_client import OAuth
 from urllib.parse import urlencode, urlparse, parse_qs
 import requests
 import json
+from datetime import datetime, timezone
 
 from app.config import (
     GOOGLE_CLIENT_ID,
     GOOGLE_CLIENT_SECRET,
     GOOGLE_REDIRECT_URI
 )
+from app.database.database import SessionLocal
+from app.models.user_model import UserProfile
 
 router = APIRouter()
 
@@ -27,7 +30,8 @@ oauth.register(
         "scope": (
             "openid email profile "
             "https://mail.google.com/ "
-            "https://www.googleapis.com/auth/drive.file"
+            "https://www.googleapis.com/auth/drive.file "
+            "https://www.googleapis.com/auth/calendar"
         ),
     }
 )
@@ -84,6 +88,41 @@ async def auth_callback(request: Request):
         user_info = user_response.json()
         print("User info:", user_info)
 
+        # =========================
+        # SAVE USER AND TOKENS TO DATABASE
+        # =========================
+        db = SessionLocal()
+        try:
+            user_email = user_info["email"]
+            
+            # Check if user exists
+            existing_user = db.query(UserProfile).filter(
+                UserProfile.user_email == user_email
+            ).first()
+            
+            if existing_user:
+                # Update tokens and login timestamp
+                existing_user.access_token = token_response.get("access_token")
+                if token_response.get("refresh_token"):
+                    existing_user.refresh_token = token_response.get("refresh_token")
+                existing_user.login_timestamp = datetime.now(timezone.utc)
+            else:
+                # Create new user
+                new_user = UserProfile(
+                    user_email=user_email,
+                    access_token=token_response.get("access_token"),
+                    refresh_token=token_response.get("refresh_token", ""),
+                    login_timestamp=datetime.now(timezone.utc)
+                )
+                db.add(new_user)
+            
+            db.commit()
+        except Exception as db_error:
+            db.rollback()
+            print(f"DB error: {db_error}")
+        finally:
+            db.close()
+
         # Redirect to frontend with tokens as query params
         params = {
             "access_token": token_response.get("access_token"),
@@ -92,7 +131,7 @@ async def auth_callback(request: Request):
         }
         
         print("Redirect params:", params)
-        frontend_url = f"http://localhost:3001?{urlencode(params)}"
+        frontend_url = f"http://localhost:3000?{urlencode(params)}"
         print("Redirecting to:", frontend_url)
         return RedirectResponse(url=frontend_url)
     except Exception as e:
@@ -102,4 +141,4 @@ async def auth_callback(request: Request):
         import traceback
         print("Traceback:", traceback.format_exc())
         # For demo purposes
-        return RedirectResponse(url=f"http://localhost:3001?demo=true")
+        return RedirectResponse(url=f"http://localhost:3000?demo=true")

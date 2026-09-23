@@ -21,3 +21,4 @@ pymupdf
 pdf2image
 Pillow
 groq
+apscheduler

@@ -89,7 +89,7 @@ const FeaturesPage = ({ onBack }) => {
   ];
 
   return (
-    <div className="min-h-screen relative overflow-hidden">
+    <div className="min-h-screen relative overflow-hidden isolate">
       {/* Ambient background */}
       <div className="ambient-bg">
         <div className="ambient-glow-1" />

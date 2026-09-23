@@ -28,6 +28,8 @@ from app.ai.llm_validator.llm_validator import (
     generate_inbox_summary
 )
 
+from app.services.email_sync_service import _extract_body, _extract_attachments
+
 
 router = APIRouter()
 
@@ -490,76 +492,21 @@ def fetch_emails(access_token: str, refresh_token: str = None, user_email: str =
             # BODY EXTRACTION
             # =========================
 
-            body = ""
-
-            if "parts" in payload:
-
-                for part in payload["parts"]:
-
-                    if part.get(
-                        "mimeType"
-                    ) == "text/plain":
-
-                        data = part["body"].get(
-                            "data"
-                        )
-
-                        if data:
-
-                            body = base64.urlsafe_b64decode(
-                                data
-                            ).decode(
-                                "utf-8",
-                                errors="ignore"
-                            )
-
-            else:
-
-                data = payload.get(
-                    "body",
-                    {}
-                ).get("data")
-
-                if data:
-
-                    body = base64.urlsafe_b64decode(
-                        data
-                    ).decode(
-                        "utf-8",
-                        errors="ignore"
-                    )
+            payload["messageId"] = msg["id"]
+            body = _extract_body(payload)
 
             # =========================
-            # ATTACHMENT DETECTION
+            # ATTACHMENT DETECTION + BYTES DOWNLOAD
             # =========================
 
-            has_attachment = False
+            attachments = _extract_attachments(service, "me", payload)
 
-            attachment_types = []
+            has_attachment = bool(attachments)
 
-            parts = payload.get(
-                "parts",
-                []
-            )
-
-            for part in parts:
-
-                filename = part.get(
-                    "filename"
-                )
-
-                mime_type = part.get(
-                    "mimeType"
-                )
-
-                if filename:
-
-                    has_attachment = True
-
-                    attachment_types.append({
-                        "filename": filename,
-                        "mime_type": mime_type
-                    })
+            attachment_types = [
+                {"filename": a["filename"], "mime_type": a["mime_type"]}
+                for a in attachments
+            ]
 
             # =========================
             # EMAIL DATA OBJECT
@@ -581,7 +528,9 @@ def fetch_emails(access_token: str, refresh_token: str = None, user_email: str =
 
     "attachment_types": str(
         attachment_types
-    )
+    ),
+
+    "_attachments": attachments,
 }
 
             # =========================
